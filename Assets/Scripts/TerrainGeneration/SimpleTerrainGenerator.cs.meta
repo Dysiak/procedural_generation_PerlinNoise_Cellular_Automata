@@ -1,0 +1,17 @@
+fileFormatVersion: 2
+guid: b7830dc46db7f874f83e2568f68dc671
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - terrainMaterial: {fileID: 2100000, guid: ac4a3319267d9854bb05bb65aa75a80e, type: 2}
+  - waterTexture: {fileID: 2800000, guid: 54f61b0f771e90b4f932690d7b0428a8, type: 3}
+  - sandTexture: {fileID: 2800000, guid: 8621063c93efeee40af779f7a4a23065, type: 3}
+  - grassTexture: {fileID: 2800000, guid: 637aa3126ce8b7b44b56c2ea23f1de4d, type: 3}
+  - rockTexture: {fileID: 2800000, guid: 9c4be96e975c109439a98accaee1faed, type: 3}
+  - snowTexture: {fileID: 2800000, guid: 34707fd321734654dae772ee01ac8096, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
