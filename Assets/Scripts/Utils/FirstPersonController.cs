@@ -45,6 +45,19 @@ public class FirstPersonController : MonoBehaviour
 
     [Tooltip("Czy gracz jest na ziemi (debug)")]
     public bool isGrounded;
+    
+    [Header("✈️ Flight Mode")]
+    [Tooltip("Klawisz do włączenia trybu latania")]
+    public KeyCode flightToggleKey = KeyCode.F;
+    
+    [Tooltip("Prędkość latania")]
+    public float flightSpeed = 20f;
+    
+    [Tooltip("Prędkość szybkiego latania (Shift)")]
+    public float fastFlightSpeed = 40f;
+    
+    [Tooltip("Czy aktualnie w trybie latania")]
+    public bool isFlying = false;
 
     // Private
     private CharacterController characterController;
@@ -126,33 +139,70 @@ public class FirstPersonController : MonoBehaviour
 
     void HandleMovement()
     {
-        isGrounded = characterController.isGrounded;
-
-        if (isGrounded)
+        // Przełączanie trybu latania
+        if (Input.GetKeyDown(flightToggleKey))
         {
-            // WASD Input
-            float moveX = Input.GetAxis("Horizontal");
-            float moveZ = Input.GetAxis("Vertical");
-
-            Vector3 move = transform.right * moveX + transform.forward * moveZ;
-
-            // Bieg (Shift)
-            float currentSpeed = Input.GetKey(KeyCode.LeftShift) ? runSpeed : walkSpeed;
-
-            moveDirection = move * currentSpeed;
-
-            // Skok (Space)
-            if (Input.GetButtonDown("Jump"))
+            isFlying = !isFlying;
+            if (isFlying)
             {
-                moveDirection.y = jumpForce;
+                moveDirection.y = 0; // Resetuj prędkość Y przy włączeniu latania
             }
         }
+        
+        isGrounded = characterController.isGrounded;
 
-        // Grawitacja
-        moveDirection.y -= gravity * Time.deltaTime;
+        if (isFlying)
+        {
+            // TRYB LATANIA
+            float moveX = Input.GetAxis("Horizontal");
+            float moveZ = Input.GetAxis("Vertical");
+            float moveY = 0f;
+            
+            // Space - w górę, Ctrl - w dół
+            if (Input.GetKey(KeyCode.Space))
+                moveY = 1f;
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.C))
+                moveY = -1f;
+            
+            Vector3 move = transform.right * moveX + transform.forward * moveZ + Vector3.up * moveY;
+            
+            // Szybkie latanie (Shift)
+            float currentSpeed = Input.GetKey(KeyCode.LeftShift) ? fastFlightSpeed : flightSpeed;
+            
+            moveDirection = move.normalized * currentSpeed;
+            
+            // Zastosuj ruch bez grawitacji
+            characterController.Move(moveDirection * Time.deltaTime);
+        }
+        else
+        {
+            // NORMALNY TRYB CHODZENIA
+            if (isGrounded)
+            {
+                // WASD Input
+                float moveX = Input.GetAxis("Horizontal");
+                float moveZ = Input.GetAxis("Vertical");
 
-        // Zastosuj ruch
-        characterController.Move(moveDirection * Time.deltaTime);
+                Vector3 move = transform.right * moveX + transform.forward * moveZ;
+
+                // Bieg (Shift)
+                float currentSpeed = Input.GetKey(KeyCode.LeftShift) ? runSpeed : walkSpeed;
+
+                moveDirection = move * currentSpeed;
+
+                // Skok (Space)
+                if (Input.GetButtonDown("Jump"))
+                {
+                    moveDirection.y = jumpForce;
+                }
+            }
+
+            // Grawitacja
+            moveDirection.y -= gravity * Time.deltaTime;
+
+            // Zastosuj ruch
+            characterController.Move(moveDirection * Time.deltaTime);
+        }
     }
 
     void HandleCursorToggle()
@@ -172,6 +222,39 @@ public class FirstPersonController : MonoBehaviour
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
             }
+        }
+    }
+
+    void OnGUI()
+    {
+        // Przenieś napisy do prawego górnego rogu
+        float rightX = Screen.width - 320;
+        
+        // Wyświetl informację o trybie latania
+        GUIStyle style = new GUIStyle(GUI.skin.label);
+        style.fontSize = 18;
+        style.normal.textColor = isFlying ? Color.green : Color.white;
+        style.alignment = TextAnchor.UpperRight;
+        
+        string text = isFlying ? "F - SPECTATOR MODE [ON]" : "F - SPECTATOR MODE";
+        GUI.Label(new Rect(rightX, 10, 310, 30), text, style);
+        
+        // R - Reload Map
+        GUIStyle reloadStyle = new GUIStyle(GUI.skin.label);
+        reloadStyle.fontSize = 18;
+        reloadStyle.normal.textColor = Color.cyan;
+        reloadStyle.alignment = TextAnchor.UpperRight;
+        GUI.Label(new Rect(rightX, 35, 310, 30), "R - RELOAD MAP", reloadStyle);
+        
+        // Dodatkowe info o sterowaniu w trybie latania
+        if (isFlying)
+        {
+            GUIStyle smallStyle = new GUIStyle(GUI.skin.label);
+            smallStyle.fontSize = 14;
+            smallStyle.normal.textColor = new Color(0.8f, 1f, 0.8f);
+            smallStyle.alignment = TextAnchor.UpperRight;
+            
+            GUI.Label(new Rect(rightX, 65, 310, 20), "Space: Up | Ctrl: Down | Shift: Fast", smallStyle);
         }
     }
 

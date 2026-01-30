@@ -1,9 +1,9 @@
 using UnityEngine;
 using System.Collections.Generic;
 
-/// <summary>
+/// /// <summary>
 /// Manager dla infinite terrain - ładuje i usuwa chunki wokół gracza.
-/// Działa z Perlin Noise, Cellular Automata lub Hybrid generatorami.
+/// /// Działa z Perlin Noise, Cellular Automata lub Hybrid generatorami.
 /// </summary>
 public class InfiniteTerrainManager : MonoBehaviour
 {
@@ -36,13 +36,20 @@ public class InfiniteTerrainManager : MonoBehaviour
 
     [Header("⚙️ Perlin Noise Settings")]
     public float perlinScale = 50f;
-    public float perlinHeight = 12f;  // 15 -> 12 (niższy, gładszysz teren)
+    public float perlinHeight = 12f;
     [Range(1, 6)]
     public int perlinOctaves = 3;
     [Range(0f, 1f)]
-    public float perlinPersistence = 0.35f;  // 0.4 -> 0.35 (jeszcze gładziej)
+    public float perlinPersistence = 0.35f;
     [Range(1f, 4f)]
     public float perlinLacunarity = 2f;
+    
+    [Header("🎲 Chunk Randomization")]
+    [Tooltip("Randomizuj parametry każdego chunka dla większej różnorodności")]
+    public bool randomizeChunks = true;
+    [Range(0f, 1f)]
+    [Tooltip("Siła randomizacji (0 = identyczne chunki, 1 = maksymalna różnorodność)")]
+    public float randomizationStrength = 0.3f;
     
     [Header("🌊 Advanced Perlin Features")]
     [Tooltip("Domain Warping - zniekształca przestrzeń dla bardziej organicznych form")]
@@ -134,6 +141,13 @@ public class InfiniteTerrainManager : MonoBehaviour
     [Tooltip("Wysokość niewidzialnej podłogi")]
     public float safetyNetHeight = -10f;  // -20 -> -10 (wyżej, szybciej złapie)
 
+    [Header("🔄 Runtime Controls")]
+    [Tooltip("Naciśnij R aby przeładować wszystkie chunki z nowymi ustawieniami")]
+    public KeyCode reloadChunksKey = KeyCode.R;
+    
+    [Tooltip("Automatycznie regeneruj chunki po zmianie ustawień")]
+    public bool autoReloadOnChange = false;
+
     [Header("�📊 Debug")]
     public bool showChunkBorders = false;
     public bool logChunkOperations = false;
@@ -145,6 +159,12 @@ public class InfiniteTerrainManager : MonoBehaviour
     private Vector2Int lastViewerChunk;
     private float lastUpdateTime;
     private Vector2 globalOffset; // WSPÓLNY offset dla wszystkich chunków!
+    
+    // Tracking zmian ustawień
+    private GeneratorType lastGeneratorType;
+    private float lastPerlinScale;
+    private int lastWorldSeed;
+    private int reloadCounter = 0; // Licznik reloadów dla różnych seedów chunków
 
     void Start()
     {
@@ -176,6 +196,29 @@ public class InfiniteTerrainManager : MonoBehaviour
 
     void Update()
     {
+        if (viewer == null)
+            return;
+        
+        // Sprawdź czy użytkownik nacisnął klawisz reload
+        if (Input.GetKeyDown(reloadChunksKey))
+        {
+            ReloadAllChunks();
+        }
+        
+        // Auto-reload przy zmianie ważnych parametrów
+        if (autoReloadOnChange)
+        {
+            if (generatorType != lastGeneratorType || 
+                Mathf.Abs(perlinScale - lastPerlinScale) > 0.1f ||
+                worldSeed != lastWorldSeed)
+            {
+                ReloadAllChunks();
+                lastGeneratorType = generatorType;
+                lastPerlinScale = perlinScale;
+                lastWorldSeed = worldSeed;
+            }
+        }
+        
         // Sprawdź pozycję gracza co updateInterval sekund
         if (Time.time - lastUpdateTime > updateInterval)
         {
@@ -339,7 +382,8 @@ public class InfiniteTerrainManager : MonoBehaviour
                 float globalX = coord.x * chunkSize + localX;
                 float globalZ = coord.y * chunkSize + localZ;
                 
-                float height = CalculatePerlinHeight(globalX, globalZ, globalOffset);
+                int chunkSeed = GetChunkSeed(coord);
+                float height = CalculatePerlinHeight(globalX, globalZ, globalOffset, chunkSeed);
                 
                 if (height < minHeight) minHeight = height;
                 if (height > maxHeight) maxHeight = height;
@@ -414,6 +458,20 @@ public class InfiniteTerrainManager : MonoBehaviour
         int resolution = chunkSize * meshDetail + 1;
         int chunkSeed = GetChunkSeed(coord);
         
+        // Randomizacja parametrów CA per chunk
+        float localFillPercent = caFillPercent;
+        float localHeight = caHeight;
+        
+        if (randomizeChunks)
+        {
+            System.Random chunkRng = new System.Random(chunkSeed + 12345); // Różny offset dla parametrów
+            float variation = randomizationStrength;
+            
+            localFillPercent *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation * 0.5f; // Mniejsza wariacja dla fill percent
+            localFillPercent = Mathf.Clamp(localFillPercent, 20f, 70f); // Ogranicz do sensownych wartości
+            localHeight *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation;
+        }
+        
         // Generuj CA mapę
         int[,] caMap = new int[resolution, resolution];
         System.Random prng = new System.Random(chunkSeed);
@@ -422,7 +480,7 @@ public class InfiniteTerrainManager : MonoBehaviour
         {
             for (int z = 0; z < resolution; z++)
             {
-                caMap[x, z] = (prng.Next(0, 100) < caFillPercent) ? 1 : 0;
+                caMap[x, z] = (prng.Next(0, 100) < localFillPercent) ? 1 : 0;
             }
         }
 
@@ -461,7 +519,7 @@ public class InfiniteTerrainManager : MonoBehaviour
                 int caX = Mathf.Min(x * (resolution - 1) / chunkSize, resolution - 2);
                 int caZ = Mathf.Min(z * (resolution - 1) / chunkSize, resolution - 2);
                 
-                float height = caMap[caX, caZ] == 1 ? caHeight : 0f;
+                float height = caMap[caX, caZ] == 1 ? localHeight : 0f;
 
                 int idx = z * resolution + x;
                 vertices[idx] = new Vector3(localX, height, localZ);
@@ -510,8 +568,8 @@ public class InfiniteTerrainManager : MonoBehaviour
         float startTime = Time.realtimeSinceStartup;
         
         int resolution = chunkSize * meshDetail + 1;
-        // Użyj globalnego offsetu zamiast lokalnego!
-
+        int chunkSeed = GetChunkSeed(coord);
+        
         float[,] heightMap = new float[resolution, resolution];
 
         // Perlin
@@ -535,7 +593,7 @@ public class InfiniteTerrainManager : MonoBehaviour
                     float globalX = coord.x * chunkSize + localX;
                     float globalZ = coord.y * chunkSize + localZ;
                     
-                    heightMap[x, z] = CalculatePerlinHeight(globalX, globalZ, globalOffset);
+                    heightMap[x, z] = CalculatePerlinHeight(globalX, globalZ, globalOffset, chunkSeed);
                 }
             }
         }
@@ -543,8 +601,20 @@ public class InfiniteTerrainManager : MonoBehaviour
         // Cellular Automata
         if (useCellular)
         {
-            // CA potrzebuje unikalnego seeda per chunk (ale Perlin używa globalnego offsetu!)
-            int chunkSeed = GetChunkSeed(coord);
+            // Randomizacja parametrów CA per chunk
+            float localFillPercent = caFillPercent;
+            float localCAHeight = caHeight;
+            
+            if (randomizeChunks)
+            {
+                System.Random chunkRng = new System.Random(chunkSeed + 12345);
+                float variation = randomizationStrength;
+                
+                localFillPercent *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation * 0.5f;
+                localFillPercent = Mathf.Clamp(localFillPercent, 20f, 70f);
+                localCAHeight *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation;
+            }
+            
             System.Random prng = new System.Random(chunkSeed);
             
             int[,] caMap = new int[resolution, resolution];
@@ -553,7 +623,7 @@ public class InfiniteTerrainManager : MonoBehaviour
             {
                 for (int z = 0; z < resolution; z++)
                 {
-                    caMap[x, z] = (prng.Next(0, 100) < caFillPercent) ? 1 : 0;
+                    caMap[x, z] = (prng.Next(0, 100) < localFillPercent) ? 1 : 0;
                 }
             }
 
@@ -654,13 +724,28 @@ public class InfiniteTerrainManager : MonoBehaviour
         return mesh;
     }
 
-    float CalculatePerlinHeight(float x, float z, Vector2 offset)
+    float CalculatePerlinHeight(float x, float z, Vector2 offset, int chunkSeed = 0)
     {
+        // Randomizacja parametrów per chunk
+        float localScale = perlinScale;
+        float localHeight = perlinHeight;
+        float localWarpStrength = warpStrength;
+        
+        if (randomizeChunks && chunkSeed != 0)
+        {
+            System.Random chunkRng = new System.Random(chunkSeed);
+            float variation = randomizationStrength;
+            
+            localScale *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation;
+            localHeight *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation;
+            localWarpStrength *= 1f + ((float)chunkRng.NextDouble() * 2f - 1f) * variation;
+        }
+        
         // Domain Warping - zniekształć przestrzeń przed samplingiem
         if (useDomainWarping)
         {
-            float warpX = Mathf.PerlinNoise(x * 0.02f, z * 0.02f) * warpStrength;
-            float warpZ = Mathf.PerlinNoise(x * 0.02f + 100f, z * 0.02f + 100f) * warpStrength;
+            float warpX = Mathf.PerlinNoise(x * 0.02f, z * 0.02f) * localWarpStrength;
+            float warpZ = Mathf.PerlinNoise(x * 0.02f + 100f, z * 0.02f + 100f) * localWarpStrength;
             x += warpX;
             z += warpZ;
         }
@@ -671,8 +756,8 @@ public class InfiniteTerrainManager : MonoBehaviour
 
         for (int i = 0; i < perlinOctaves; i++)
         {
-            float sampleX = (x + offset.x) / chunkSize * perlinScale * frequency;
-            float sampleZ = (z + offset.y) / chunkSize * perlinScale * frequency;
+            float sampleX = (x + offset.x) / chunkSize * localScale * frequency;
+            float sampleZ = (z + offset.y) / chunkSize * localScale * frequency;
 
             float perlin = Mathf.PerlinNoise(sampleX, sampleZ) * 2f - 1f;
             
@@ -689,7 +774,7 @@ public class InfiniteTerrainManager : MonoBehaviour
             frequency *= perlinLacunarity;
         }
         
-        float finalHeight = noiseHeight * perlinHeight;
+        float finalHeight = noiseHeight * localHeight;
         
         // Terracing - schodki
         if (useTerracing)
@@ -858,7 +943,8 @@ public class InfiniteTerrainManager : MonoBehaviour
     int GetChunkSeed(Vector2Int coord)
     {
         // Użyj większych liczb pierwszych dla lepszego hashowania
-        int hash = worldSeed;
+        // reloadCounter sprawia że każdy reload daje inne chunki
+        int hash = worldSeed + reloadCounter * 999983; // Duża liczba pierwsza
         hash = hash * 73856093 ^ coord.x;
         hash = hash * 19349663 ^ coord.y;
         return hash;
@@ -1033,5 +1119,34 @@ public class InfiniteTerrainManager : MonoBehaviour
         ClearAllChunks();
         UpdateVisibleChunks();
         Debug.Log("🔄 Force regenerating visible chunks...");
+    }
+    
+    // Funkcja do przeładowania wszystkich chunków z nowymi ustawieniami
+    void ReloadAllChunks()
+    {
+        reloadCounter++; // Inkrementuj licznik - chunki będą inne!
+        Debug.Log($"Przeładowywanie wszystkich chunków (reload #{reloadCounter})...");
+        
+        // Usuń wszystkie chunki
+        foreach (var chunk in terrainChunks.Values)
+        {
+            if (chunk.meshObject != null)
+                Destroy(chunk.meshObject);
+        }
+        
+        terrainChunks.Clear();
+        chunksToGenerate.Clear();
+        
+        // Przelicz globalny offset jeśli zmienił się seed
+        System.Random seedRng = new System.Random(worldSeed);
+        globalOffset = new Vector2(
+            (float)seedRng.NextDouble() * 10000f,
+            (float)seedRng.NextDouble() * 10000f
+        );
+        
+        // Wygeneruj na nowo chunki wokół gracza
+        UpdateVisibleChunks();
+        
+        Debug.Log($"Przeładowano teren. Tryb: {generatorType}");
     }
 }
